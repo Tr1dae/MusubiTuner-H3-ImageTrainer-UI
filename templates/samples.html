@@ -1,0 +1,163 @@
+{% extends "base.html" %}
+{% block title %}Samples · Musubi H3{% endblock %}
+{% block content %}
+<section class="page samples-page">
+  <h1>Samples</h1>
+  <p class="lede">
+    One prompt per line becomes a mid-train sample. Use
+    <strong>Generate baseline previews</strong> to check them on the base model
+    (no LoRA) before training. Job settings stay on <a href="/config">Config</a>.
+  </p>
+
+  <div class="samples-layout">
+    <div class="samples-col samples-col-config">
+      <form method="post" action="/samples" class="form stack" id="samples-form">
+        <input type="hidden" name="_form" value="samples" />
+
+        <div class="actions config-save-bar">
+          <button type="submit" class="btn save">Save samples + write TOML</button>
+          <span class="unsaved-pill" hidden>Unsaved changes</span>
+        </div>
+
+        <fieldset>
+          <legend>Preview prompts</legend>
+          <p class="muted small">
+            <strong>One prompt per line.</strong> Blank lines ignored.
+            Seed = base + line index.
+          </p>
+          <label class="prompt-lines-label">Prompts
+            <div
+              id="preview-prompt-editor"
+              class="prompt-editor"
+              contenteditable="true"
+              role="textbox"
+              aria-multiline="true"
+              data-placeholder="a photo of subject looking at camera"
+              spellcheck="false"
+            ></div>
+            <textarea
+              id="preview-prompt"
+              name="preview_prompt"
+              class="prompt-lines-hidden"
+              hidden
+            >{{ draft.preview_prompt }}</textarea>
+          </label>
+          <div class="muted small" id="prompt-line-count">0 prompts</div>
+          <div class="row samples-dims">
+            <label>Width <input type="number" name="preview_width" value="{{ draft.preview_width }}" /></label>
+            <label>Height <input type="number" name="preview_height" value="{{ draft.preview_height }}" /></label>
+            <label>Frames <input type="number" name="preview_frame_count" value="{{ draft.preview_frame_count }}" /></label>
+            <label>Steps <input type="number" name="preview_sample_steps" value="{{ draft.preview_sample_steps }}" /></label>
+            <label>Seed <input type="number" name="preview_seed" value="{{ draft.preview_seed }}" /></label>
+          </div>
+          <label class="check"><input type="checkbox" name="preview_prompt_wrapped" value="1" {% if draft.preview_prompt_wrapped %}checked{% endif %} /> Experimental: also generate 2 extra variants per line — leave off (1 image per prompt)</label>
+        </fieldset>
+
+        <fieldset>
+          <legend>Sampling during training</legend>
+          <div class="row">
+            <label>SAMPLE_EVERY
+              <input type="number" name="sample_every" value="{{ draft.sample_every }}" min="0" />
+            </label>
+            <label>SAMPLE_LATENT_FRAMES
+              <select name="sample_latent_frames">
+                <option value="2" {% if draft.sample_latent_frames == 2 %}selected{% endif %}>2</option>
+                <option value="1" {% if draft.sample_latent_frames == 1 %}selected{% endif %}>1</option>
+              </select>
+            </label>
+            <label>SAMPLE_BLOCKS_TO_SWAP
+              <input type="text" name="sample_blocks_to_swap" value="{{ draft.sample_blocks_to_swap }}" />
+            </label>
+          </div>
+          <div class="row">
+            <label>SAMPLE_SOLVER
+              <select name="sample_solver">
+                <option value="ab2" {% if draft.sample_solver == 'ab2' %}selected{% endif %}>ab2</option>
+                <option value="euler" {% if draft.sample_solver == 'euler' %}selected{% endif %}>euler</option>
+              </select>
+            </label>
+            <label>SAMPLE_FRAME_SELECT
+              <select name="sample_frame_select">
+                {% for v in ['dup_last', 'first', 'last', 'sharpest'] %}
+                <option value="{{ v }}" {% if draft.sample_frame_select == v %}selected{% endif %}>{{ v }}</option>
+                {% endfor %}
+              </select>
+            </label>
+            <label>SAMPLE_AUDIO_MODE
+              <select name="sample_audio_mode">
+                {% for v in ['auto', 'none', 'silent'] %}
+                <option value="{{ v }}" {% if draft.sample_audio_mode == v %}selected{% endif %}>{{ v }}</option>
+                {% endfor %}
+              </select>
+            </label>
+          </div>
+        </fieldset>
+
+        <div class="actions config-save-bar">
+          <button type="submit" class="btn save">Save samples + write TOML</button>
+          <span class="unsaved-pill" hidden>Unsaved changes</span>
+        </div>
+      </form>
+    </div>
+
+    <div class="samples-col samples-col-preview panel baseline-panel">
+      <div class="gallery-bar">
+        <div>
+          <h2>Baseline previews</h2>
+          <p class="muted small">
+            Base model only · Status: <strong id="pv-status">{{ state.status }}</strong>
+            · <span id="pv-count">{{ samples|length }}</span> image(s)
+          </p>
+        </div>
+        <div class="actions">
+          {% if state.status == 'running' %}
+          <form method="post" action="/samples/preview/stop">
+            <button type="submit" class="btn danger">Stop</button>
+          </form>
+          {% else %}
+          <button type="submit" form="samples-form" formaction="/samples/preview/start" class="btn primary" id="pv-start">
+            Generate baseline previews
+          </button>
+          {% endif %}
+          <button type="button" class="btn small" hx-get="/samples/gallery" hx-target="#baseline-samples" hx-swap="innerHTML">Refresh</button>
+        </div>
+      </div>
+
+      <p class="flash err" id="pv-error" {% if not state.last_error %}hidden{% endif %}>{{ state.last_error or '' }}</p>
+
+      <div class="pv-wait" id="pv-wait" {% if state.status != 'running' %}hidden{% endif %}>
+        <div class="pv-spinner" aria-hidden="true"></div>
+        <div class="pv-wait-copy">
+          <strong id="pv-label">{{ (state.progress.label if state.progress else '') or 'Working…' }}</strong>
+          <span class="muted">This will take some time — loading H3 and generating each prompt.</span>
+        </div>
+        <div class="pv-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ (state.progress.pct if state.progress else 0) or 0 }}">
+          <div class="pv-progress-bar" id="pv-bar" style="width: {{ (state.progress.pct if state.progress else 0) or 0 }}%"></div>
+        </div>
+        <div class="muted small" id="pv-pct">{{ (state.progress.pct if state.progress else 0) or 0 }}%</div>
+      </div>
+
+      <div class="pv-gallery-wrap">
+        <div id="baseline-samples"
+             hx-get="/samples/gallery"
+             hx-trigger="{% if state.status == 'running' %}load, every 2s{% else %}load{% endif %}"
+             hx-swap="innerHTML">
+          {% with samples=samples %}
+            {% include "partials/samples.html" %}
+          {% endwith %}
+        </div>
+      </div>
+
+      <div class="pv-log-wrap">
+        <h3 class="pv-log-title">Generation log</h3>
+        <pre id="pv-log" class="log-view baseline-log" aria-live="polite"></pre>
+      </div>
+    </div>
+  </div>
+</section>
+{% endblock %}
+{% block scripts %}
+<script src="/static/js/config-dirty.js" data-form-id="samples-form"></script>
+<script src="/static/js/samples-prompts.js"></script>
+<script src="/static/js/samples-preview.js"></script>
+{% endblock %}

@@ -1,0 +1,12 @@
+{% if samples %}
+<div class="sample-grid">
+  {% for s in samples %}
+  <a class="sample" href="/media?path={{ s.path | urlencode }}" target="_blank" rel="noopener">
+    <img src="/media?path={{ s.path | urlencode }}" alt="{{ s.name }}" loading="lazy" />
+    <span>{{ s.name }}</span>
+  </a>
+  {% endfor %}
+</div>
+{% else %}
+<p class="muted">No preview images yet.</p>
+{% endif %}

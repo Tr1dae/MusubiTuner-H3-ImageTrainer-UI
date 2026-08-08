@@ -1,0 +1,2 @@
+# Runtime data (settings, datasets registry, projects index, presets, runs).
+# Kept empty in git so secrets like openrouter_api_key are never committed.

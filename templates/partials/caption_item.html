@@ -1,0 +1,23 @@
+<article
+  class="thumb"
+  id="cap-{{ item.name | replace('.', '_') }}"
+  data-index="{{ index }}"
+  data-path="{{ item.path }}"
+  data-name="{{ item.name }}"
+  data-status="{{ item.caption_status }}"
+>
+  <button type="button" class="img thumb-open" aria-label="Open {{ item.name }}">
+    <img src="/media?path={{ item.path | urlencode }}" alt="{{ item.name }}" loading="lazy" />
+  </button>
+  <div class="meta">
+    <div class="name">
+      {{ item.name }}
+      <span class="badge {{ item.caption_status }}">{{ item.caption_status }}</span>
+    </div>
+    {% if item.caption %}
+    <p class="caption-preview">{{ item.caption }}</p>
+    {% else %}
+    <p class="caption-preview muted">No caption</p>
+    {% endif %}
+  </div>
+</article>

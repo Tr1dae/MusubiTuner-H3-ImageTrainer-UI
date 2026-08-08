@@ -1,0 +1,128 @@
+{% extends "base.html" %}
+{% block title %}Train · Musubi H3{% endblock %}
+{% block head %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+{% endblock %}
+{% block content %}
+<section class="page train-page">
+  <h1>Train &amp; monitor</h1>
+  <p class="lede">
+    Starts <code>.pyro/h3/train.sh</code> with your current config.
+    Checkpoints and sample previews write to
+    {% if project %}<code>{{ project.path }}/output/</code>{% else %}the active project’s <code>output/</code>{% endif %}.
+    Close ComfyUI first — the trainer refuses if Comfy’s <code>main.py</code> is running.
+  </p>
+
+  <div class="train-layout" id="train-layout">
+    <div class="train-col-main">
+      <div class="train-actions panel">
+        <div>
+          <strong>{{ draft.h3_name }}</strong>
+          <span class="muted">{{ datasets_label }}</span>
+          <div class="muted small">
+            steps={{ draft.max_steps }} · dim={{ draft.network_dim }} ·
+            {{ draft.lora_preset }} · {{ draft.timestep_preset }} · {{ draft.optimizer }}
+            · cache={{ draft.cache_dataset }}
+          </div>
+        </div>
+        <div class="actions">
+          {% if state.status == 'running' %}
+          <form method="post" action="/train/stop">
+            <button type="submit" class="btn danger">Stop</button>
+          </form>
+          {% else %}
+          <form method="post" action="/train/start">
+            <button type="submit" class="btn primary" {% if not can_train %}disabled{% endif %}>Start training</button>
+          </form>
+          {% endif %}
+          <a class="btn" href="/config">Edit config</a>
+        </div>
+      </div>
+
+      <div class="grid-2 monitor">
+        <div class="panel">
+          <h2>Status</h2>
+          <dl class="kv" id="status-kv">
+            <dt>State</dt><dd id="st-status">{{ state.status }}</dd>
+            <dt>Run</dt><dd id="st-run">{{ state.run_id or '—' }}</dd>
+            <dt>Started</dt><dd id="st-started">{{ state.started_at or '—' }}</dd>
+            <dt>Exit</dt><dd id="st-exit">{{ state.exit_code if state.exit_code is not none else '—' }}</dd>
+            <dt>Error</dt><dd id="st-error">{{ state.last_error or '—' }}</dd>
+            <dt>Output</dt><dd id="st-output" class="path">{{ state.output_dir or '—' }}</dd>
+          </dl>
+        </div>
+        <div class="panel">
+          <h2>Loss</h2>
+          <canvas id="loss-chart" height="180"></canvas>
+          <p class="muted small" id="loss-empty">{% if not losses_json or losses_json == '[]' %}Waiting for loss lines in the training log…{% endif %}</p>
+        </div>
+      </div>
+
+      <div class="panel">
+        <h2>Logs</h2>
+        <pre id="log-view" class="log-view" aria-live="polite"></pre>
+      </div>
+
+      {% if runs %}
+      <div class="panel">
+        <h2>Recent runs</h2>
+        <table class="checks">
+          <thead><tr><th>Run</th><th>Status</th><th>Started</th><th>Loss pts</th></tr></thead>
+          <tbody>
+            {% for r in runs %}
+            <tr>
+              <td><code>{{ r.run_id }}</code></td>
+              <td><span class="badge {{ r.status }}">{{ r.status }}</span></td>
+              <td>{{ r.started_at or '—' }}</td>
+              <td>{{ r.loss_points }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% endif %}
+    </div>
+
+    <div
+      class="train-splitter"
+      id="train-splitter"
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="Resize samples column"
+      tabindex="0"
+    ></div>
+
+    <aside class="train-col-samples panel" id="train-col-samples">
+      <div class="gallery-bar">
+        <h2>Samples</h2>
+        <button type="button" class="btn small" hx-get="/train/samples" hx-target="#samples" hx-swap="innerHTML">Refresh</button>
+      </div>
+      <div id="samples" hx-get="/train/samples" hx-trigger="load, every 15s" hx-swap="innerHTML">
+        {% include "partials/train_samples.html" %}
+      </div>
+    </aside>
+  </div>
+
+  <div id="train-lightbox" class="train-lightbox" hidden>
+    <div class="tlb-backdrop" data-tlb-close></div>
+    <div class="tlb-dialog" role="dialog" aria-modal="true" aria-label="Sample preview">
+      <button type="button" class="tlb-close" data-tlb-close aria-label="Close">×</button>
+      <button type="button" class="tlb-nav tlb-prev" data-tlb-dir="left" aria-label="Previous prompt">‹</button>
+      <button type="button" class="tlb-nav tlb-next" data-tlb-dir="right" aria-label="Next prompt">›</button>
+      <button type="button" class="tlb-nav tlb-up" data-tlb-dir="up" aria-label="Newer step">▲</button>
+      <button type="button" class="tlb-nav tlb-down" data-tlb-dir="down" aria-label="Older step">▼</button>
+      <figure class="tlb-figure">
+        <img id="tlb-image" alt="" />
+        <figcaption id="tlb-caption" class="tlb-caption"></figcaption>
+      </figure>
+      <p class="tlb-hint muted small">← → prompts · ↑ ↓ same prompt across steps · Esc close</p>
+    </div>
+  </div>
+</section>
+{% endblock %}
+{% block scripts %}
+<script>
+  window.H3_INITIAL_LOSSES = {{ losses_json | safe }};
+</script>
+<script src="/static/js/train.js?v=lightbox-1"></script>
+{% endblock %}

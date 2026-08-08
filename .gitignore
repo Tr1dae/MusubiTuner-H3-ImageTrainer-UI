@@ -1,0 +1,15 @@
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+
+# Local runtime data + secrets (OpenRouter API key lives in data/settings.json)
+data/**
+!data/.gitkeep
+
+# Builtin seeds are under app/; ignore any accidental copies
+*.log
+.DS_Store
+.env
+.env.*

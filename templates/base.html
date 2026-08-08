@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>{% block title %}Musubi H3{% endblock %}</title>
+  <link rel="stylesheet" href="/static/css/app.css?v=toast-1" />
+  <script src="https://unpkg.com/htmx.org@2.0.4"></script>
+  {% block head %}{% endblock %}
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <a href="/">Musubi H3</a>
+      <span class="sub">Image LoRA</span>
+    </div>
+    <nav>
+      <a href="/setup" class="{{ 'active' if nav == 'setup' else '' }}">Setup</a>
+      {% if machine_ready %}
+      <a href="/projects" class="{{ 'active' if nav == 'projects' else '' }}">Projects</a>
+      {% endif %}
+      {% if active_project %}
+      <a href="/dataset" class="{{ 'active' if nav == 'dataset' else '' }}">Dataset</a>
+      <a href="/config" class="{{ 'active' if nav == 'config' else '' }}">Config</a>
+      <a href="/samples" class="{{ 'active' if nav == 'samples' else '' }}">Samples</a>
+      <a href="/train" class="{{ 'active' if nav == 'train' else '' }}">Train</a>
+      {% endif %}
+    </nav>
+    {% if active_project %}
+    <div class="project-chip" title="{{ active_project.path }}">
+      <span class="chip-label">{{ active_project.name }}</span>
+      <form method="post" action="/projects/switch" class="inline">
+        <button type="submit" class="chip-switch">Switch</button>
+      </form>
+    </div>
+    {% endif %}
+    <div class="run-pill {{ trainer_state.status }}">
+      {{ trainer_state.status }}
+      {% if trainer_state.run_id %}<span class="muted">{{ trainer_state.run_id }}</span>{% endif %}
+    </div>
+  </header>
+
+  <main class="wrap">
+    {% block content %}{% endblock %}
+  </main>
+
+  <div id="toast-root" class="toast-root" aria-live="polite" aria-relevant="additions"></div>
+  <script type="application/json" id="toast-boot">{{ {"msg": msg or none, "err": err or none} | tojson }}</script>
+  <script src="/static/js/toasts.js?v=1"></script>
+
+  <footer class="foot">
+    Local trainer UI for <code>musubi-tuner</code> · H3 image LoRA · binds 127.0.0.1
+  </footer>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

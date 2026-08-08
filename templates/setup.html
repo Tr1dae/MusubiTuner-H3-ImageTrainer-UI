@@ -1,0 +1,162 @@
+{% extends "base.html" %}
+{% block title %}Setup · Musubi H3{% endblock %}
+{% block content %}
+<section class="page">
+  <h1>Machine paths</h1>
+  <p class="lede">Install the trainer, point at ComfyUI, and set the three H3 model paths. Model weights are large — use the download links next to each field (not pulled by the wizard).</p>
+
+  <div class="panel wizard" id="install-wizard">
+    <div class="gallery-bar">
+      <h2>Install wizard</h2>
+      <span class="badge {{ 'ok' if install_diag.ready else (install_state.status if install_state.status == 'running' else 'warn') }}" id="wiz-ready-badge">
+        {% if install_diag.ready %}ready{% elif install_state.status == 'running' %}installing{% else %}needs setup{% endif %}
+      </span>
+    </div>
+    <p class="muted small">
+      Clones/pulls <code>{{ install_diag.repo_branch }}</code> from
+      <a href="{{ install_diag.repo_url }}" target="_blank" rel="noopener">pyros-projects/musubi-tuner</a>
+      into <code>{{ install_diag.musubi_root }}</code>, then creates <code>{{ install_diag.musubi_venv }}</code>,
+      installs PyTorch + editable <code>musubi-tuner</code>, optional tools, and a bf16 Accelerate config.
+      System Python: {{ install_diag.python_version }}.
+      Does <strong>not</strong> download DiT / text-encoder / VAE weights.
+    </p>
+
+    <ol class="wiz-steps" id="wiz-steps">
+      {% for s in install_diag.steps %}
+      <li class="st-{{ s.status }}" data-key="{{ s.key }}">
+        <span class="badge {{ s.status }}">{{ s.status }}</span>
+        <strong>{{ s.label }}</strong>
+        <span class="muted">{{ s.detail }}</span>
+      </li>
+      {% endfor %}
+    </ol>
+
+    <form method="post" action="/setup/install" class="form stack wiz-form" id="install-form">
+      <div class="row">
+        <label>CUDA torch wheels
+          <select name="cuda_tag">
+            <option value="cu124">cu124 (smaller / README default)</option>
+            <option value="cu128">cu128</option>
+            <option value="cu130" selected>cu130 (matches Comfy 2.13+cu130; downloads nvidia_cudnn ~366MB+)</option>
+          </select>
+        </label>
+        <label class="check force-check">
+          <input type="checkbox" name="force" value="1" /> Force reinstall even if checks look OK
+        </label>
+      </div>
+      <p class="muted small">Tip: save Musubi root below first if you want a non-default clone path. cu130 can look idle while pip downloads CUDA wheels — keep one install only.</p>
+      <div class="actions">
+        <button type="submit" class="btn primary" id="install-btn" {% if install_state.status == 'running' %}disabled{% endif %}>
+          {% if install_diag.ready %}Re-run install{% else %}Install trainer{% endif %}
+        </button>
+        {% if install_state.status == 'running' or install_diag.orphan_install %}
+        <button formaction="/setup/install/stop" formmethod="post" type="submit" class="btn danger" formnovalidate>Stop install</button>
+        {% endif %}
+        <a class="btn" href="/setup#install-wizard">Refresh checks</a>
+      </div>
+    </form>
+
+    <h3 class="wiz-log-title">Install log</h3>
+    <pre id="install-log" class="log-view" aria-live="polite">{% if install_state.status == 'idle' and not install_diag.ready %}Click “Install trainer” to clone musubi-tuner and set up the venv. Large CUDA wheels can take a while — H3 model weights are separate (links below).{% endif %}</pre>
+  </div>
+
+  <form method="post" action="/setup" class="form stack">
+    <fieldset>
+      <legend>Trainer</legend>
+      <label>Musubi root
+        <input type="text" name="musubi_root" value="{{ settings.musubi_root }}" placeholder="/home/you/musubi-tuner" />
+      </label>
+      <label>Musubi venv (MUSUBI_VENV)
+        <input type="text" name="musubi_venv" value="{{ settings.musubi_venv }}" placeholder="/home/you/musubi-tuner/.venv" />
+      </label>
+    </fieldset>
+
+    <fieldset>
+      <legend>ComfyUI + models</legend>
+      <label>ComfyUI directory (COMFYUI_DIR)
+        <input type="text" name="comfyui_dir" value="{{ settings.comfyui_dir }}" placeholder="/home/you/ComfyUI" />
+      </label>
+      <label>ComfyUI venv <span class="muted">(optional)</span>
+        <input type="text" name="comfyui_venv" value="{{ settings.comfyui_venv }}" placeholder="leave blank to autodetect" />
+      </label>
+      <p class="muted small">
+        Used for text-encoder caching and <code>comfy_kitchen</code> INT8 kernels.
+        If blank, looks for <code>.venv</code> / <code>venv</code> under the ComfyUI directory
+        (and a few nearby portable layouts).
+      </p>
+      <p class="muted small model-pack-note">
+        H3 INT8 ConvRot pack:
+        <a href="{{ model_pack_page }}" target="_blank" rel="noopener">Comfy-Org/MiniMax-H3 on Hugging Face</a>
+        — download each file, then paste paths below. Wizard will not fetch these.
+      </p>
+
+      {% macro model_field(key, name, value, placeholder) %}
+      {% set m = model_downloads[key] %}
+      <label class="model-field">
+        <span class="field-caption">
+          <span>{{ m.label }} ({{ name }})</span>
+          <span class="field-links">
+            <a class="dl-link" href="{{ m.url }}" target="_blank" rel="noopener">Download {{ m.size_hint }}</a>
+            <a class="muted" href="{{ m.page }}" target="_blank" rel="noopener">HF page</a>
+          </span>
+        </span>
+        <input type="text" name="{{ key }}" value="{{ value }}" placeholder="{{ placeholder }}" />
+        <span class="muted small field-hint">Expected file: <code>{{ m.filename }}</code> → usually {{ m.comfy_hint }}</span>
+      </label>
+      {% endmacro %}
+
+      {{ model_field('dit', 'DIT', settings.dit, '…/minimax_h3_fl2va_pruned_int8_convrot.safetensors') }}
+      {{ model_field('text_encoder', 'TEXT_ENCODER', settings.text_encoder, '…/qwen3vl_32b_minimax_h3_int8_convrot.safetensors') }}
+      {{ model_field('vae', 'VAE', settings.vae, '…/minimax_h3_video_vae_fp16.safetensors') }}
+    </fieldset>
+
+    <fieldset>
+      <legend>OpenRouter</legend>
+      <label>API key (dataset captioner)
+        <input type="password" name="openrouter_api_key" value="{{ settings.openrouter_api_key }}" placeholder="sk-or-…" autocomplete="off" />
+      </label>
+      <p class="muted small">Stored in local settings. Used by the dataset gallery OpenRouter captioner. Not required for training.</p>
+    </fieldset>
+
+    <div class="actions">
+      <button type="submit" class="btn primary">Save settings</button>
+      {% if machine_is_ready %}
+      <a class="btn primary" href="/projects">Continue to projects</a>
+      {% endif %}
+    </div>
+  </form>
+
+  {% if machine_is_ready %}
+  <div class="panel ok-banner">
+    <p>Machine setup looks ready. <a href="/projects">Open Projects</a> to create or select a training folder.</p>
+  </div>
+  {% elif machine_blockers %}
+  <div class="panel">
+    <p class="muted">Still needed before projects unlock:</p>
+    <ul class="muted small">
+      {% for b in machine_blockers %}
+      <li><code>{{ b.key }}</code> — {{ b.detail }}</li>
+      {% endfor %}
+    </ul>
+  </div>
+  {% endif %}
+
+  <h2>Path checks</h2>
+  <table class="checks">
+    <thead><tr><th>Key</th><th>Status</th><th>Detail</th><th>Path</th></tr></thead>
+    <tbody>
+      {% for c in checks %}
+      <tr class="st-{{ c.status }}">
+        <td><code>{{ c.key }}</code></td>
+        <td><span class="badge {{ c.status }}">{{ c.status }}</span></td>
+        <td>{{ c.detail }}</td>
+        <td class="path">{{ c.path or '—' }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}
+{% block scripts %}
+<script src="/static/js/install.js"></script>
+{% endblock %}

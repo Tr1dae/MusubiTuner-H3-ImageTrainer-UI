@@ -1,0 +1,28 @@
+{% if sample_rows %}
+<div class="sample-epoch-rows">
+  {% for row in sample_rows %}
+  {% set row_i = loop.index0 %}
+  <div class="sample-epoch-row" data-row-index="{{ row_i }}" data-row-label="{{ row.label }}">
+    <div class="sample-epoch-label">{{ row.label }}</div>
+    <div class="sample-epoch-cols" style="--cols: {{ row.images|length if row.images|length > 0 else 1 }}">
+      {% for s in row.images %}
+      <a
+        class="sample sample-naked sample-lb"
+        href="/media?path={{ s.path | urlencode }}"
+        data-lb
+        data-row-index="{{ row_i }}"
+        data-row-label="{{ row.label }}"
+        data-prompt="{{ s.idx }}"
+        data-src="/media?path={{ s.path | urlencode }}"
+        title="{{ row.label }} · prompt {{ s.idx }}"
+      >
+        <img src="/media?path={{ s.path | urlencode }}" alt="{{ row.label }} prompt {{ s.idx }}" loading="lazy" />
+      </a>
+      {% endfor %}
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{% else %}
+<p class="muted">No preview images yet.</p>
+{% endif %}

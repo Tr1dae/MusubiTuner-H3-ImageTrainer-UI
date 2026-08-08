@@ -1,0 +1,234 @@
+{% extends "base.html" %}
+{% block title %}Config · Musubi H3{% endblock %}
+{% block content %}
+<section class="page">
+  <h1>Training config</h1>
+  <p class="lede">
+    Job TOMLs and draft save under the active project’s <code>cfg/</code>
+    {% if project %}(<code>{{ project.path }}/cfg</code>){% endif %}.
+    Caches and outputs land in this project folder. Presets stay global.
+  </p>
+
+  <div class="preset-bar panel">
+    <form method="get" action="/config" class="preset-load">
+      <label>Load preset
+        <select name="preset" onchange="this.form.submit()">
+          <option value="">—</option>
+          {% for p in presets %}
+          <option value="{{ p.name }}" {% if request.query_params.get('preset') == p.name %}selected{% endif %}>{{ p.name }}{% if p.builtin %} (builtin){% endif %}</option>
+          {% endfor %}
+        </select>
+      </label>
+    </form>
+    <form method="post" action="/config/preset/save" class="preset-save-inline"
+          onsubmit="
+            const src = document.getElementById('train-config-form');
+            const dest = this;
+            new FormData(src).forEach((v,k)=>{
+              if (k === 'preset_name' || k === 'description') return;
+              let i = dest.querySelector('input[name=\"'+k+'\"]');
+              if (!i) { i = document.createElement('input'); i.type='hidden'; i.name=k; dest.appendChild(i); }
+              i.value = v;
+            });
+          ">
+      <label>Save as
+        <input type="text" name="preset_name" required pattern="[A-Za-z0-9._-]+" placeholder="my-settings" />
+      </label>
+      <label>Note
+        <input type="text" name="description" placeholder="optional" />
+      </label>
+      <button type="submit" class="btn">Save preset</button>
+    </form>
+  </div>
+
+  <form method="post" action="/config" class="form stack" id="train-config-form">
+    <input type="hidden" name="_form" value="train" />
+
+    <div class="actions config-save-bar">
+      <button type="submit" class="btn save">Save config + write TOML</button>
+      <span class="unsaved-pill" id="unsaved-pill" hidden>Unsaved changes</span>
+    </div>
+
+    <fieldset>
+      <legend>Job</legend>
+      <div class="row">
+        <label>H3_NAME (job / output name)
+          <input type="text" name="h3_name" value="{{ draft.h3_name }}" required pattern="[A-Za-z0-9._-]+" />
+        </label>
+        <label>Resolution
+          <input type="number" name="resolution" value="{{ draft.resolution }}" min="256" step="32" />
+        </label>
+      </div>
+      <div class="row checks">
+        <label class="check"><input type="checkbox" name="enable_bucket" value="1" {% if draft.enable_bucket %}checked{% endif %} /> enable_bucket</label>
+        <label class="check"><input type="checkbox" name="bucket_no_upscale" value="1" {% if draft.bucket_no_upscale %}checked{% endif %} /> bucket_no_upscale</label>
+        <label class="check"><input type="checkbox" name="cache_dataset" value="1" {% if draft.cache_dataset %}checked{% endif %} /> CACHE_DATASET (first run)</label>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Datasets for this job</legend>
+      <p class="muted small">Add registered folders, then set repeats per folder. Manage folders on the <a href="/dataset">Dataset</a> page.</p>
+
+      {% if registered %}
+      <div id="ds-selected-list" class="ds-selected"></div>
+      <div id="ds-hidden-fields"></div>
+      <div class="actions" style="margin-top: 0.75rem">
+        <button type="button" class="btn primary" id="ds-open-modal">Add datasets…</button>
+        <span class="muted small" id="ds-count-label"></span>
+      </div>
+
+      <dialog id="ds-modal" class="ds-modal">
+        <div class="ds-modal-inner">
+          <header class="ds-modal-head">
+            <h2>Select datasets</h2>
+            <button type="button" class="btn small" id="ds-close-modal" aria-label="Close">Close</button>
+          </header>
+          <input
+            type="search"
+            id="ds-filter"
+            class="ds-filter"
+            placeholder="Filter by name or path…"
+            autocomplete="off"
+          />
+          <div id="ds-modal-list" class="ds-modal-list" role="listbox" aria-multiselectable="true"></div>
+          <footer class="ds-modal-foot">
+            <span class="muted small" id="ds-modal-count">0 selected</span>
+            <div class="actions">
+              <button type="button" class="btn" id="ds-modal-clear">Clear</button>
+              <button type="button" class="btn primary" id="ds-modal-done">Done</button>
+            </div>
+          </footer>
+        </div>
+      </dialog>
+      {% else %}
+      <p class="flash warn">No datasets registered yet. <a href="/dataset">Register a folder</a> first.</p>
+      {% endif %}
+    </fieldset>
+
+    <fieldset>
+      <legend>Core training</legend>
+      <div class="row">
+        <label>MAX_STEPS
+          <input type="number" name="max_steps" value="{{ draft.max_steps }}" min="1" />
+        </label>
+        <label>SAVE_EVERY
+          <input type="number" name="save_every" value="{{ draft.save_every }}" min="1" />
+        </label>
+      </div>
+      <div class="row">
+        <label>NETWORK_DIM
+          <input type="number" name="network_dim" value="{{ draft.network_dim }}" min="1" />
+        </label>
+        <label>NETWORK_ALPHA
+          <input type="number" name="network_alpha" value="{{ draft.network_alpha }}" min="1" />
+        </label>
+        <label>GRAD_ACCUM
+          <input type="number" name="grad_accum" value="{{ draft.grad_accum }}" min="1" />
+        </label>
+      </div>
+      <div class="row">
+        <label>LORA_PRESET
+          <select name="lora_preset">
+            {% for v in ['no_packed_attn', 'attn_mlp', 'attn', 'full'] %}
+            <option value="{{ v }}" {% if draft.lora_preset == v %}selected{% endif %}>{{ v }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label>TIMESTEP_PRESET
+          <select name="timestep_preset">
+            {% for v in ['image', 'image_v0', 'h3_video'] %}
+            <option value="{{ v }}" {% if draft.timestep_preset == v %}selected{% endif %}>{{ v }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label>OPTIMIZER
+          <select name="optimizer">
+            {% for v in ['prodigy', 'adamw8bit', 'adafactor'] %}
+            <option value="{{ v }}" {% if draft.optimizer == v %}selected{% endif %}>{{ v }}</option>
+            {% endfor %}
+          </select>
+        </label>
+      </div>
+      <div class="row">
+        <label>LEARNING_RATE (empty = default)
+          <input type="text" name="learning_rate" value="{{ draft.learning_rate }}" placeholder="auto" />
+        </label>
+        <label>BLOCKS_TO_SWAP
+          <input type="number" name="blocks_to_swap" value="{{ draft.blocks_to_swap }}" min="0" max="48" />
+        </label>
+        <label>OUTPUT_DIR override (optional)
+          <input type="text" name="output_dir" value="{{ draft.output_dir }}" placeholder="empty → project/output/&lt;run_name&gt;" />
+        </label>
+      </div>
+    </fieldset>
+
+    <p class="muted small">Preview prompts and sampling options live on the <a href="/samples">Samples</a> page.</p>
+
+    <details class="advanced">
+      <summary>Advanced</summary>
+      <div class="row">
+        <label>IMAGE_FRAME_COUNT
+          <select name="image_frame_count">
+            <option value="1" {% if draft.image_frame_count == 1 %}selected{% endif %}>1</option>
+            <option value="5" {% if draft.image_frame_count == 5 %}selected{% endif %}>5</option>
+          </select>
+        </label>
+        <label>IMAGE_AUDIO_MODE
+          <select name="image_audio_mode">
+            <option value="none" {% if draft.image_audio_mode == 'none' %}selected{% endif %}>none</option>
+            <option value="silent" {% if draft.image_audio_mode == 'silent' %}selected{% endif %}>silent</option>
+          </select>
+        </label>
+        <label>CACHE_LATENTS_BATCH_SIZE
+          <input type="number" name="cache_latents_batch_size" value="{{ draft.cache_latents_batch_size }}" />
+        </label>
+        <label>CACHE_TEXT_BATCH_SIZE
+          <input type="number" name="cache_text_batch_size" value="{{ draft.cache_text_batch_size }}" />
+        </label>
+        <label>Batch size
+          <input type="number" name="batch_size" value="{{ draft.batch_size }}" />
+        </label>
+      </div>
+      <input type="hidden" name="caption_extension" value="{{ draft.caption_extension }}" />
+    </details>
+
+    <div class="actions config-save-bar">
+      <button type="submit" class="btn save">Save config + write TOML</button>
+      <span class="unsaved-pill" hidden>Unsaved changes</span>
+    </div>
+  </form>
+
+  {% if presets %}
+  <div class="panel">
+    <h2>Presets</h2>
+    <ul class="link-list">
+      {% for p in presets %}
+      <li>
+        <a href="/config?preset={{ p.name }}">{{ p.name }}</a>
+        <span class="muted">{{ p.description }}</span>
+        {% if not p.builtin %}
+        <form method="post" action="/config/preset/delete" class="inline" onsubmit="return confirm('Delete preset?')">
+          <input type="hidden" name="preset_name" value="{{ p.name }}" />
+          <button type="submit" class="btn small danger">Delete</button>
+        </form>
+        {% else %}
+        <span class="badge ok">builtin</span>
+        {% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+  </div>
+  {% endif %}
+</section>
+{% endblock %}
+{% block scripts %}
+<script id="ds-registry-data" type="application/json">
+{{ registered | default([], true) | tojson }}
+</script>
+<script id="ds-initial-selection" type="application/json">
+{{ draft.datasets | default([], true) | tojson }}
+</script>
+<script src="/static/js/dataset-picker.js"></script>
+<script src="/static/js/config-dirty.js"></script>
+{% endblock %}

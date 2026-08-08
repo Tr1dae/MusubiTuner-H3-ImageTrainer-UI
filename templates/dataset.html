@@ -1,0 +1,299 @@
+{% extends "base.html" %}
+{% block title %}Dataset · Musubi H3{% endblock %}
+{% block content %}
+<section class="page datasets-page">
+  <h1>Datasets</h1>
+  <p class="lede">Register image folders for caption review and upload. Training jobs pick these on <a href="/config">Config</a> — this page does not write job TOML.</p>
+
+  <div class="datasets-layout">
+    <aside class="ds-sidebar panel">
+      <button type="button" class="btn primary ds-sidebar-import" id="btn-import-dataset">Import dataset</button>
+
+      <h2 class="ds-sidebar-title">Registered</h2>
+      {% if registered %}
+      <ul class="ds-reg-list">
+        {% for d in registered %}
+        <li class="{% if d.name == selected %}active{% endif %} {% if not d.exists %}missing{% endif %}">
+          <a class="ds-reg-link" href="/dataset?name={{ d.name }}">
+            <strong>{{ d.name }}</strong>
+            <span class="muted small">{{ d.stats.total }} img · {{ d.stats.missing }} missing</span>
+            {% if not d.exists %}<span class="badge missing">missing</span>{% endif %}
+          </a>
+          <form method="post" action="/dataset/delete" class="ds-reg-remove" onsubmit="return confirm('Remove {{ d.name }} from registry? (files stay on disk)')">
+            <input type="hidden" name="name" value="{{ d.name }}" />
+            <button type="submit" class="btn compact" title="Remove from registry">×</button>
+          </form>
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="muted small">No datasets yet. Import a folder to get started.</p>
+      {% endif %}
+    </aside>
+
+    <div class="ds-main">
+      {% if selected and image_dir %}
+      <div class="gallery-bar panel">
+        <div>
+          <h2>{{ selected }}</h2>
+          <code class="path">{{ image_dir }}</code>
+        </div>
+        <div class="gallery-bar-right">
+          <div class="stats">
+            <a href="/dataset?name={{ selected }}&filter=all" class="{{ 'active' if filter == 'all' else '' }}">all {{ stats.total }}</a>
+            <a href="/dataset?name={{ selected }}&filter=ok" class="{{ 'active' if filter == 'ok' else '' }}">ok {{ stats.ok }}</a>
+            <a href="/dataset?name={{ selected }}&filter=empty" class="{{ 'active' if filter == 'empty' else '' }}">empty {{ stats.empty }}</a>
+            <a href="/dataset?name={{ selected }}&filter=missing" class="{{ 'active' if filter == 'missing' else '' }}">missing {{ stats.missing }}</a>
+          </div>
+          <div class="gallery-bar-actions">
+            <button type="button" class="btn" id="btn-openrouter" {% if not has_openrouter_key %}title="Set OpenRouter API key on Setup"{% endif %}>OpenRouter caption</button>
+            <button type="button" class="btn primary" id="btn-import-images">Import images</button>
+          </div>
+        </div>
+      </div>
+
+      <div
+        class="gallery-dropzone {% if not items %}is-empty{% endif %}"
+        id="gallery-dropzone"
+        data-name="{{ selected }}"
+        data-directory="{{ image_dir }}"
+      >
+        <div class="drop-overlay" id="drop-overlay" hidden>
+          <div class="drop-overlay-inner">Drop images or a folder to upload</div>
+        </div>
+        <div class="gallery" id="gallery-grid">
+          {% for item in items %}
+            {% with index=loop.index0 %}
+              {% include "partials/caption_item.html" %}
+            {% endwith %}
+          {% else %}
+            <div class="gallery-empty">
+              <p>No images in this folder yet.</p>
+              <p class="muted small">Drag and drop images or a folder here, or use Import images.</p>
+            </div>
+          {% endfor %}
+        </div>
+      </div>
+      {% else %}
+      <div class="panel gallery-empty-state">
+        <p>Select a registered dataset, or import a new folder.</p>
+      </div>
+      {% endif %}
+    </div>
+  </div>
+</section>
+
+{# ---- Import dataset (register folder) ---- #}
+<dialog id="import-dataset-modal" class="ds-modal pm-modal">
+  <form method="post" action="/dataset/register" class="ds-modal-inner pm-form" id="import-dataset-form">
+    <div class="ds-modal-head">
+      <h2>Import dataset</h2>
+      <button type="button" class="btn compact" id="idm-close">Close</button>
+    </div>
+    <div class="pm-body">
+      <p class="muted small">Browse to an existing image folder, or create an empty folder to upload into later.</p>
+
+      <div class="row idm-modes">
+        <label class="check"><input type="radio" name="mode" value="existing" checked /> Use selected folder</label>
+        <label class="check"><input type="radio" name="mode" value="empty" /> Create empty folder</label>
+      </div>
+
+      <label>Dataset name
+        <input id="idm-name" type="text" name="name" required pattern="[A-Za-z0-9._-]+" placeholder="lucy" autocomplete="off" />
+      </label>
+
+      <div class="pm-browse-label" id="idm-browse-label">Folder</div>
+      <div class="fb-toolbar">
+        <div id="idm-roots" class="fb-roots"></div>
+        <div class="fb-nav">
+          <button type="button" class="btn compact" id="idm-up">Up</button>
+          <code id="idm-current" class="path fb-current"></code>
+        </div>
+      </div>
+      <div id="idm-error" class="flash err fb-error" hidden></div>
+      <div id="idm-list" class="ds-modal-list fb-list"></div>
+      <div class="fb-mkdir" id="idm-mkdir-row">
+        <input id="idm-mkdir-name" type="text" placeholder="New folder name" />
+        <button type="button" class="btn compact" id="idm-mkdir">Create folder here</button>
+      </div>
+
+      <div class="pm-preview">
+        <div class="muted small">Final absolute path</div>
+        <code id="idm-final" class="path pm-final">—</code>
+      </div>
+      <input type="hidden" name="image_directory" id="idm-path" value="" />
+      <input type="hidden" name="cache_directory" value="" />
+
+      <label>Notes
+        <input type="text" name="notes" placeholder="optional" />
+      </label>
+    </div>
+    <div class="ds-modal-foot">
+      <button type="button" class="btn" id="idm-cancel">Cancel</button>
+      <button type="submit" class="btn primary" id="idm-submit">Register dataset</button>
+    </div>
+  </form>
+</dialog>
+
+{# ---- Import images into selected dataset ---- #}
+<dialog id="import-images-modal" class="ds-modal pm-modal">
+  <form method="post" action="/dataset/upload" enctype="multipart/form-data" class="ds-modal-inner pm-form" id="import-images-form">
+    <div class="ds-modal-head">
+      <h2>Import images</h2>
+      <button type="button" class="btn compact" id="iim-close">Close</button>
+    </div>
+    <div class="pm-body">
+      <p class="muted small">Choose individual image files or an entire folder. Images are copied into <code>{{ image_dir or 'the selected dataset folder' }}</code>.</p>
+      <input type="hidden" name="name" value="{{ selected or '' }}" />
+      <input type="hidden" name="image_directory" value="{{ image_dir or '' }}" />
+
+      <label>Image files
+        <input type="file" name="files" id="iim-files" accept="image/*" multiple />
+      </label>
+      <label>Or a folder
+        <input type="file" id="iim-folder" multiple webkitdirectory directory />
+      </label>
+      <p class="muted small">Folder picker attaches files from that directory (flattened into the dataset folder).</p>
+      <div id="iim-status" class="muted small"></div>
+    </div>
+    <div class="ds-modal-foot">
+      <button type="button" class="btn" id="iim-cancel">Cancel</button>
+      <button type="submit" class="btn primary">Upload</button>
+    </div>
+  </form>
+</dialog>
+
+{# ---- Image viewer ---- #}
+<dialog id="viewer-modal" class="viewer-modal">
+  <div class="viewer-inner">
+    <header class="viewer-head">
+      <div>
+        <strong id="viewer-name">—</strong>
+        <span class="muted small" id="viewer-counter"></span>
+        <span class="badge" id="viewer-status"></span>
+      </div>
+      <button type="button" class="btn compact" id="viewer-close">Close</button>
+    </header>
+    <div class="viewer-stage">
+      <button type="button" class="viewer-nav prev" id="viewer-prev" aria-label="Previous">‹</button>
+      <div class="viewer-image-wrap">
+        <img id="viewer-image" alt="" />
+      </div>
+      <button type="button" class="viewer-nav next" id="viewer-next" aria-label="Next">›</button>
+    </div>
+    <form class="viewer-caption" id="viewer-caption-form">
+      <input type="hidden" name="image_path" id="viewer-path" value="" />
+      <label>
+        Caption
+        <textarea name="caption" id="viewer-caption" rows="4" placeholder="Caption…"></textarea>
+      </label>
+      <div class="viewer-caption-actions">
+        <span class="muted small" id="viewer-save-status"></span>
+        <button type="submit" class="btn primary">Save caption</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+
+{# ---- OpenRouter captioner ---- #}
+<dialog id="openrouter-modal" class="ds-modal or-modal">
+  <div class="or-shell">
+    <div class="ds-modal-head">
+      <h2>OpenRouter Captioner</h2>
+      <button type="button" class="btn compact" id="or-close">Close</button>
+    </div>
+
+    <div class="or-columns">
+      <aside class="or-col or-col-config">
+        <p class="muted small or-key-status">
+          API key
+          {% if has_openrouter_key %}<span class="badge ok">set</span>{% else %}<span class="badge missing">missing</span> — <a href="/setup">Setup</a>{% endif %}
+        </p>
+
+        <div class="or-mode-field">
+          <span class="or-mode-label">Batch scope</span>
+          <div class="or-modes" role="radiogroup" aria-label="Batch scope">
+            <label class="or-mode-pill">
+              <input type="radio" name="or-mode" value="empty" checked />
+              <span>Empty / missing</span>
+            </label>
+            <label class="or-mode-pill">
+              <input type="radio" name="or-mode" value="all" />
+              <span>Caption all</span>
+            </label>
+          </div>
+        </div>
+
+        <label>Model id
+          <input type="text" id="or-model" placeholder="x-ai/grok-4.5" value="x-ai/grok-4.5" />
+        </label>
+        <label>Concurrent requests
+          <input type="number" id="or-concurrency" min="1" max="64" value="8" />
+        </label>
+
+        <label>Preset
+          <select id="or-preset-select">
+            <option value="">—</option>
+            {% for p in openrouter_presets %}
+            <option value="{{ p.name }}">{{ p.name }}{% if p.builtin %} (builtin){% endif %}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label>Save as
+          <input type="text" id="or-preset-name" pattern="[A-Za-z0-9._-]+" placeholder="my-captioner" />
+        </label>
+        <div class="or-preset-actions">
+          <button type="button" class="btn compact" id="or-preset-save">Save preset</button>
+          <button type="button" class="btn compact" id="or-preset-del">Delete</button>
+        </div>
+
+        <div class="or-progress-wrap" id="or-progress-wrap" hidden>
+          <div class="or-progress-track"><div class="or-progress-bar" id="or-progress-bar"></div></div>
+          <div class="muted small" id="or-progress-text"></div>
+        </div>
+        <pre class="or-log" id="or-log"></pre>
+      </aside>
+
+      <section class="or-col or-col-prompt">
+        <label class="or-prompt-label">System prompt
+          <textarea id="or-system" placeholder="Style instructions for captions…"></textarea>
+        </label>
+      </section>
+
+      <aside class="or-col or-col-test">
+        <h3>Caption test</h3>
+        <p class="muted small">Load a random dataset image and dry-run one API call. Result is not saved.</p>
+        <div class="or-test-actions">
+          <button type="button" class="btn" id="or-load-random">Load random image</button>
+          <button type="button" class="btn primary" id="or-test-caption" {% if not has_openrouter_key %}disabled{% endif %}>Test caption</button>
+        </div>
+        <div class="or-test-preview">
+          <img id="or-test-image" alt="" hidden />
+          <p class="muted small" id="or-test-placeholder">No image loaded</p>
+        </div>
+        <div class="muted small" id="or-test-meta"></div>
+        <label class="or-test-result-label">Test output
+          <textarea id="or-test-output" rows="8" readonly placeholder="Caption preview appears here…"></textarea>
+        </label>
+        <div class="muted small" id="or-test-status"></div>
+      </aside>
+    </div>
+
+    <div class="ds-modal-foot">
+      <button type="button" class="btn" id="or-cancel">Close</button>
+      <button type="button" class="btn save" id="or-run" {% if not has_openrouter_key %}disabled{% endif %}>Run batch captioning</button>
+    </div>
+  </div>
+</dialog>
+{% endblock %}
+{% block scripts %}
+<script id="gallery-items-data" type="application/json">
+{{ items | default([], true) | tojson }}
+</script>
+<script>
+  window.__DATASET_NAME__ = {{ (selected or '') | tojson }};
+  window.__HAS_OPENROUTER_KEY__ = {{ has_openrouter_key | tojson }};
+</script>
+<script src="/static/js/dataset-page.js"></script>
+<script src="/static/js/openrouter-caption.js"></script>
+{% endblock %}
